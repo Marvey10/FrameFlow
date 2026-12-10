@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>FrameFlow – Proof of Concept (HTML5 Player & Zeitstempel)</title>
+  <style>
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      background: #0f172a;
+      color: #f8fafc;
+      margin: 0;
+      padding: 24px;
+    }
+    .container {
+      max-width: 1050px;
+      margin: 0 auto;
+    }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid #334155;
+      padding-bottom: 12px;
+      margin-bottom: 20px;
+    }
+    .badge {
+      background: #1d4ed8;
+      padding: 4px 10px;
+      border-radius: 6px;
+      font-size: 0.85rem;
+      font-weight: 600;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: 1.6fr 1fr;
+      gap: 20px;
+    }
+    .card {
+      background: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 10px;
+      padding: 16px;
+    }
+    video {
+      width: 100%;
+      border-radius: 8px;
+      background: #000;
+    }
+    .controls-info {
+      margin-top: 10px;
+      font-size: 0.9rem;
+      color: #94a3b8;
+    }
+    .form-row {
+      display: flex;
+      gap: 8px;
+      margin-top: 12px;
+    }
+    input[type="text"] {
+      background: #0f172a;
+      border: 1px solid #475569;
+      color: #f8fafc;
+      padding: 8px 10px;
+      border-radius: 6px;
+      font-size: 0.95rem;
+    }
+    #timestampInput {
+      width: 70px;
+      text-align: center;
+      font-weight: bold;
+      color: #38bdf8;
+    }
+    #commentInput {
+      flex: 1;
+    }
+    button {
+      background: #2563eb;
+      color: white;
+      border: none;
+      padding: 8px 14px;
+      border-radius: 6px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:hover {
+      background: #1d4ed8;
+    }
+    .comment-list {
+      list-style: none;
+      padding: 0;
+      margin: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .comment-item {
+      background: #0f172a;
+      border: 1px solid #334155;
+      padding: 10px;
+      border-radius: 8px;
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+    }
+    .comment-item.done {
+      opacity: 0.55;
+      text-decoration: line-through;
+    }
+    .time-chip {
+      background: #0284c7;
+      color: #fff;
+      padding: 2px 8px;
+      border-radius: 4px;
+      font-family: monospace;
+      font-size: 0.85rem;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .time-chip:hover {
+      background: #0369a1;
+    }
+    .status-bar {
+      margin-top: 16px;
+      padding-top: 12px;
+      border-top: 1px solid #334155;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .approve-btn {
+      background: #16a34a;
+    }
+    .approve-btn:hover {
+      background: #15803d;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h2 style="margin:0;">FrameFlow – Technischer Proof of Concept (PoC)</h2>
+        <small style="color:#94a3b8;">Test: HTML5 &lt;video&gt; currentTime Auslesung, Sprungmarken & To-Do-Status</small>
+      </div>
+      <span class="badge" id="projectStatus">Status: Feedback offen</span>
+    </header>
+
+    <div class="grid">
+      <div class="card">
+        <!-- Standard-MP4 Teststream (funktioniert lokal ohne extra Videodatei) -->
+        <video id="videoPlayer" controls preload="metadata">
+          <source src="https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4" type="video/mp4">
+          Dein Browser unterstützt das HTML5-Video-Tag nicht.
+        </video>
+        <div class="controls-info">
+          Tipp: Video abspielen und an einer beliebigen Stelle <strong>pausieren</strong> – der Zeitstempel wird automatisch unten übernommen.
+        </div>
+        <div class="form-row">
+          <input type="text" id="timestampInput" value="00:00" readonly title="Automatischer Zeitstempel">
+          <input type="text" id="commentInput" placeholder="Änderungswunsch eingeben...">
+          <button onclick="addComment()">Speichern</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3 style="margin-top:0;">Feedback & To-Do-Liste</h3>
+        <ul class="comment-list" id="commentList"></ul>
+
+        <div class="status-bar">
+          <span style="font-size:0.85rem; color:#94a3b8;">Kunden-Abnahme:</span>
+          <button class="approve-btn" onclick="approveProject()">Finale Freigabe (PIN)</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const video = document.getElementById('videoPlayer');
+    const timestampInput = document.getElementById('timestampInput');
+    const commentInput = document.getElementById('commentInput');
+    const commentList = document.getElementById('commentList');
+    const projectStatus = document.getElementById('projectStatus');
+
+    let comments = [
+      { id: 1, seconds: 4, text: "Farbkorrektur im Intro etwas wärmer gestalten", done: false },
+      { id: 2, seconds: 11, text: "Schnittübergang hier um 5 Frames kürzen", done: true }
+    ];
+
+    function formatTime(sec) {
+      const m = Math.floor(sec / 60).toString().padStart(2, '0');
+      const s = Math.floor(sec % 60).toString().padStart(2, '0');
+      return `${m}:${s}`;
+    }
+
+    // Kernfunktion PoC: Beim Pausieren oder Spulen automatisch currentTime auslesen
+    video.addEventListener('pause', () => {
+      timestampInput.value = formatTime(video.currentTime);
+    });
+    video.addEventListener('seeked', () => {
+      timestampInput.value = formatTime(video.currentTime);
+    });
+
+    function renderComments() {
+      commentList.innerHTML = '';
+      comments.sort((a, b) => a.seconds - b.seconds).forEach(c => {
+        const li = document.createElement('li');
+        li.className = 'comment-item' + (c.done ? ' done' : '');
+        li.innerHTML = `
+          <input type="checkbox" ${c.done ? 'checked' : ''} onchange="toggleDone(${c.id})" title="Als erledigt markieren">
+          <span class="time-chip" onclick="jumpTo(${c.seconds})" title="Zu dieser Stelle springen">${formatTime(c.seconds)}</span>
+          <span style="flex:1; font-size:0.92rem;">${c.text}</span>
+        `;
+        commentList.appendChild(li);
+      });
+    }
+
+    function addComment() {
+      const text = commentInput.value.trim();
+      if (!text) return;
+      comments.push({
+        id: Date.now(),
+        seconds: Math.floor(video.currentTime),
+        text: text,
+        done: false
+      });
+      commentInput.value = '';
+      projectStatus.textContent = 'Status: In Überarbeitung';
+      renderComments();
+    }
+
+    function toggleDone(id) {
+      const item = comments.find(c => c.id === id);
+      if (item) item.done = !item.done;
+      renderComments();
+    }
+
+    function jumpTo(seconds) {
+      video.currentTime = seconds;
+      video.pause();
+    }
+
+    function approveProject() {
+      const pin = prompt("Bitte 4-stelligen Projekt-PIN für die finale Freigabe eingeben (Test-PIN: 1234):");
+      if (pin === "1234") {
+        projectStatus.textContent = "Status: Freigegeben";
+        projectStatus.style.background = "#16a34a";
+        alert("Projekt erfolgreich final freigegeben!");
+      } else if (pin !== null) {
+        alert("Falscher PIN – Freigabe verweigert.");
+      }
+    }
+
+    renderComments();
+  </script>
+</body>
+</html>
